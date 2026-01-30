@@ -119,23 +119,80 @@ class TranslateTitlesExtension extends Minz_Extension {
             }
         }
         
-        // 原有的翻译逻辑
+        // 获取 Feed ID 和标题
         $feedId = $entry->feed()->id();
-        if (isset(FreshRSS_Context::$user_conf->TranslateTitles[$feedId]) && 
-            FreshRSS_Context::$user_conf->TranslateTitles[$feedId] == '1') {
-            $title = $entry->title();
-            error_log("Original title: " . $title);
-            
+        $title = $entry->title();
+
+        // 获取该 Feed 的翻译模式配置，默认为 'auto'（自动检测）
+        $mode = FreshRSS_Context::$user_conf->TranslateTitles[$feedId] ?? 'auto';
+
+        // 兼容旧版本配置：'1' -> 'always', '0'/空 -> 'auto'
+        if ($mode === '1') {
+            $mode = 'always';
+        } elseif ($mode === '0' || $mode === '') {
+            $mode = 'auto';
+        }
+
+        // 根据模式决定是否翻译
+        $shouldTranslate = false;
+        switch ($mode) {
+            case 'always':
+                // 强制翻译
+                $shouldTranslate = true;
+                break;
+            case 'never':
+                // 不翻译
+                $shouldTranslate = false;
+                break;
+            case 'auto':
+            default:
+                // 自动检测：非中文则翻译
+                $shouldTranslate = !$this->isChinese($title);
+                break;
+        }
+
+        // 执行翻译
+        if ($shouldTranslate) {
+            error_log("TranslateTitlesCN: 准备翻译标题 (模式: {$mode}): " . $title);
+
             $translateController = new TranslateController();
             $translatedTitle = $translateController->translateTitle($title);
-            
-            error_log("Translated title: " . ($translatedTitle ?: 'translation failed'));
-            
+
+            error_log("TranslateTitlesCN: 翻译结果: " . ($translatedTitle ?: '翻译失败'));
+
             if (!empty($translatedTitle)) {
-                $entry->_title($translatedTitle . ' - ' . $title); // 将翻译后的标题放在前，原文标题放在后
+                // 将翻译后的标题放在前，原文标题放在后
+                $entry->_title($translatedTitle . ' - ' . $title);
             }
         }
+
         return $entry;
+    }
+
+    /**
+     * 检测文本是否为中文
+     *
+     * 通过计算中文字符在文本中的占比来判断
+     * 占比超过阈值（30%）则认为是中文文本
+     *
+     * @param string $text 待检测的文本
+     * @return bool 是否为中文文本
+     */
+    private function isChinese(string $text): bool {
+        // 移除空格和数字，只统计有意义的字符
+        $cleanText = preg_replace('/[\s\d\p{P}]/u', '', $text);
+
+        $totalCount = mb_strlen($cleanText, 'UTF-8');
+        if ($totalCount === 0) {
+            return false;
+        }
+
+        // 匹配中文字符（CJK 基本汉字 + 扩展 A + 兼容汉字）
+        preg_match_all('/[\x{4e00}-\x{9fff}\x{3400}-\x{4dbf}\x{f900}-\x{faff}]/u', $cleanText, $matches);
+        $chineseCount = count($matches[0]);
+
+        // 中文字符占比超过 30% 认为是中文
+        return ($chineseCount / $totalCount) > 0.3;
     }
 
     // 添加一个辅助函数来获取用户列表
