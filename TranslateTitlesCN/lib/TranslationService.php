@@ -45,65 +45,39 @@ class TranslationService {
         }
 
         $jsonData = json_encode($postData);
-        
-        // 记录请求信息用于调试
-        error_log("LibreTranslate Request URL: " . $apiUrl);
-        error_log("LibreTranslate Request Data: " . $jsonData);
-
-        $options = array(
-            'http' => array(
-                'header' => array(
-                    'Content-Type: application/json',
-                    'Content-Length: ' . strlen($jsonData)
-                ),
-                'method' => 'POST',
-                'content' => $jsonData,
-                'timeout' => 10,
-                'ignore_errors' => true // 允许获取错误响应
-            ),
-            'ssl' => array(
-                'verify_peer' => false,
-                'verify_peer_name' => false,
-                'allow_self_signed' => true
-            )
-        );
-
-        $context = stream_context_create($options);
-
-        try {
-            $result = @file_get_contents($apiUrl, false, $context);
-            
-            // 获取响应头信息
-            $responseHeaders = $http_response_header ?? array();
-            $statusLine = $responseHeaders[0] ?? '';
-            error_log("LibreTranslate Response Status: " . $statusLine);
-            
-            if ($result === FALSE) {
-                error_log("LibreTranslate API request failed - No Response");
-                return $text;
-            }
-
-            error_log("LibreTranslate Raw Response: " . $result);
-            
-            $response = json_decode($result, true);
-            if (json_last_error() !== JSON_ERROR_NONE) {
-                error_log("LibreTranslate JSON decode error: " . json_last_error_msg());
-                return $text;
-            }
-
-            if (isset($response['translatedText'])) {
-                return mb_convert_encoding($response['translatedText'], 'UTF-8', 'UTF-8');
-            } else if (isset($response['error'])) {
-                error_log("LibreTranslate API error: " . $response['error']);
-                return $text;
-            } else {
-                error_log("LibreTranslate API unexpected response structure: " . print_r($response, true));
-                return $text;
-            }
-        } catch (Exception $e) {
-            error_log("LibreTranslate exception: " . $e->getMessage());
+        $scheme = strtolower((string) parse_url($apiUrl, PHP_URL_SCHEME));
+        if ($jsonData === false || !in_array($scheme, array('http', 'https'), true) || !function_exists('curl_init')) {
+            error_log('LibreTranslate: invalid request or PHP cURL unavailable');
             return $text;
         }
+
+        // FreshRSS can unregister its PHP HTTP stream wrappers during bootstrap.
+        // Use cURL without restoring those wrappers or disabling TLS verification.
+        $request = curl_init($apiUrl);
+        if ($request === false) {
+            return $text;
+        }
+        curl_setopt_array($request, array(
+            CURLOPT_POST => true,
+            CURLOPT_HTTPHEADER => array('Content-Type: application/json'),
+            CURLOPT_POSTFIELDS => $jsonData,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_CONNECTTIMEOUT => 5,
+            CURLOPT_TIMEOUT => 10,
+        ));
+        $result = curl_exec($request);
+        $status = curl_getinfo($request, CURLINFO_RESPONSE_CODE);
+        if ($result === false || $status < 200 || $status >= 300) {
+            error_log('LibreTranslate: request failed (HTTP ' . $status . ', cURL error ' . curl_errno($request) . ')');
+            return $text;
+        }
+
+        $response = json_decode($result, true);
+        if (!is_array($response) || !isset($response['translatedText']) || !is_string($response['translatedText'])) {
+            error_log('LibreTranslate: response does not contain translated text');
+            return $text;
+        }
+        return mb_convert_encoding($response['translatedText'], 'UTF-8', 'UTF-8');
     }
 
     private function translateWithGoogle($text) {
