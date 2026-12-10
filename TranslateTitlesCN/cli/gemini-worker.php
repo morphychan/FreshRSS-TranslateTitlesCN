@@ -11,9 +11,13 @@ require (getenv('FRESHRSS_ROOT') ?: '/app/www') . '/cli/_cli.php';
 
 final class GeminiTitleWriter extends Minz_ModelPdo {
     public function replace(FreshRSS_Entry $entry, string $original, string $hash, string $translation, string $entryDaoClass): int|false {
-        $hashValue = $entryDaoClass::sqlHexDecode(':hash');
-        $titleColumn = $this->pdo->dbType() === 'mysql' ? 'BINARY title' : 'title';
-        $sql = "UPDATE `_entry` SET title=:title WHERE id=:id AND {$titleColumn}=:original AND hash={$hashValue}";
+        $dbType = $this->pdo->dbType();
+        // SQLite stores the raw 16-byte digest, while the job stores lowercase hex.
+        $hashPredicate = $dbType === 'sqlite'
+            ? 'lower(hex(hash))=:hash'
+            : 'hash=' . $entryDaoClass::sqlHexDecode(':hash');
+        $titleColumn = $dbType === 'mysql' ? 'BINARY title' : 'title';
+        $sql = "UPDATE `_entry` SET title=:title WHERE id=:id AND {$titleColumn}=:original AND {$hashPredicate}";
         $newTitle = safe_utf8(mb_strcut($translation . ' - ' . $original, 0, 8192, 'UTF-8'));
         $query = $this->pdo->prepare($sql);
         if ($query === false || !$query->execute([
