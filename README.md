@@ -1,6 +1,6 @@
 # TranslateTitlesCN
 
-`TranslateTitlesCN` 是一个为 [FreshRSS](https://github.com/FreshRSS/FreshRSS) 开发的插件，它能够将指定订阅源中的文章标题翻译成中文。用户可以选择使用 DeeplX、谷歌翻译或 LibreTranslate 服务来完成翻译。
+`TranslateTitlesCN` 是一个为 [FreshRSS](https://github.com/FreshRSS/FreshRSS) 开发的插件，它能够将指定订阅源中的文章标题翻译成中文。用户可以选择使用 DeeplX、谷歌翻译、LibreTranslate 或 Gemini 服务来完成翻译。
 
 原项目：[TranslateTitlesCN](https://github.com/jacob2826/FreshRSS-TranslateTitlesCN)，我在此基础上添加了以下功能：
 
@@ -26,7 +26,7 @@
 
 安装并启用插件后，进入插件的配置页面进行相关设置。在这里，您可以：
 
-- **选择翻译服务**：您可以选择 DeeplX、谷歌翻译或 LibreTranslate 作为翻译服务提供者。
+- **选择翻译服务**：您可以选择 DeeplX、谷歌翻译、LibreTranslate 或 Gemini 作为翻译服务提供者。
   - **DeeplX**：使用 DeeplX 服务进行翻译时，
     - 您可以选择部署 [DeeplX](https://github.com/OwO-Network/DeepLX/) 项目，并在插件配置中提供 DeeplX API 地址。默认地址为 `http://localhost:1188/translate`。
     - 或您可以使用其他人已部署好的 DeeplX 服务的 API 地址，如 `https://api.deeplx.fun/translate`。
@@ -37,6 +37,14 @@
     - 需要在插件配置中设置 LibreTranslate 服务器地址，例如 `https://libretranslate.com/`。
     - 如果您的 LibreTranslate 服务器需要 API Key，请在配置中填写。
     - 公共实例列表可参考：[LibreTranslate 公共实例](https://github.com/LibreTranslate/LibreTranslate#mirrors)
+  - **Gemini**：将 Gemini API Key 保存为 FreshRSS 数据目录下的 `secrets/gemini-api-key`。文件应仅允许 FreshRSS 的运行账号读取，例如作为容器的只读凭据文件。然后在插件设置选择 Gemini 3.1 Flash-Lite。
+  - Gemini 将标题和一小段摘要发送给 Gemini API。译文在前，原文在后。请求失败或没有有效译文时保留原文，刷新继续进行。
+
+### Gemini后台翻译（可选）
+
+为要使用后台翻译的用户，创建 `DATA_PATH/users/<用户>/translate-titles-gemini`，仅授予FreshRSS运行账号访问权限。用同一账号每分钟运行一次 `php TranslateTitlesCN/cli/gemini-worker.php <用户>`，容器外安装可用 `FRESHRSS_ROOT` 指向FreshRSS根目录。未创建队列目录时保留原来的同步翻译行为。
+
+文章先以原题入库，后台最多同时翻译4条，每轮最多请求12次，仅在原标题和文章版本未变时回填双语标题。收到429时停止发新请求，至少等60秒并遵循服务端的 `Retry-After`，结果不明的请求不自动重发。已收到的译文先保存在队列中，暂时性写库失败仅重试回填，不再次调用Gemini。队列任务保留最多24小时。按译文关键词过滤或按标题自动标记已读的规则，入库时只能看到原文。
 - **为每个订阅源设置翻译模式**：
   - **自动检测**（默认）：自动识别非中文标题并翻译，中文标题保持不变。
   - **强制翻译**：无论什么语言都进行翻译。

@@ -1,5 +1,6 @@
 <?php
-require_once('lib/TranslateController.php');
+require_once __DIR__ . '/lib/TranslateController.php';
+require_once __DIR__ . '/lib/GeminiQueue.php';
 
 class TranslateTitlesExtension extends Minz_Extension {
     // 默认DeepLX API 地址
@@ -26,23 +27,31 @@ class TranslateTitlesExtension extends Minz_Extension {
         $this->registerHook('feed_before_insert', array($this, 'addTranslationOption'));
         $this->registerHook('entry_before_insert', array($this, 'translateTitle'));
 
+        $configChanged = false;
+
         if (is_null(FreshRSS_Context::$user_conf->TranslateService)) {
             FreshRSS_Context::$user_conf->TranslateService = 'google';
+            $configChanged = true;
         }
 
         if (is_null(FreshRSS_Context::$user_conf->DeeplxApiUrl)) {
             FreshRSS_Context::$user_conf->DeeplxApiUrl = self::ApiUrl;
+            $configChanged = true;
         }
 
         if (is_null(FreshRSS_Context::$user_conf->LibreApiUrl)) {
             FreshRSS_Context::$user_conf->LibreApiUrl = 'http://localhost:5000';
+            $configChanged = true;
         }
 
         if (is_null(FreshRSS_Context::$user_conf->LibreApiKey)) {
             FreshRSS_Context::$user_conf->LibreApiKey = '';
+            $configChanged = true;
         }
 
-        FreshRSS_Context::$user_conf->save();
+        if ($configChanged) {
+            FreshRSS_Context::$user_conf->save();
+        }
 
         error_log('TranslateTitlesCN: Hooks registered');
         // error_log('TranslateTitlesCN: Current translation config: ' . json_encode(FreshRSS_Context::$user_conf->TranslateTitles));
@@ -52,7 +61,9 @@ class TranslateTitlesExtension extends Minz_Extension {
         // 处理配置请求
         if (Minz_Request::isPost()) {
             $translateService = Minz_Request::param('TranslateService', 'google');
-            FreshRSS_Context::$user_conf->TranslateService = $translateService;
+            if (in_array($translateService, ['deeplx', 'google', 'libre', 'gemini'], true)) {
+                FreshRSS_Context::$user_conf->TranslateService = $translateService;
+            }
             
             $translateTitles = Minz_Request::param('TranslateTitles', array());
             error_log("TranslateTitlesCN: Saving translation config: " . json_encode($translateTitles));
@@ -153,12 +164,18 @@ class TranslateTitlesExtension extends Minz_Extension {
 
         // 执行翻译
         if ($shouldTranslate) {
-            error_log("TranslateTitlesCN: 准备翻译标题 (模式: {$mode}): " . $title);
+            $context = '';
+            if (FreshRSS_Context::$user_conf->TranslateService === 'gemini') {
+                $queue = GeminiQueue::forUser(Minz_User::name() ?? '');
+                if ($queue !== null) {
+                    $queue->enqueue($entry);
+                    return $entry;
+                }
+                $context = GeminiQueue::summary($entry);
+            }
 
             $translateController = new TranslateController();
-            $translatedTitle = $translateController->translateTitle($title);
-
-            error_log("TranslateTitlesCN: 翻译结果: " . ($translatedTitle ?: '翻译失败'));
+            $translatedTitle = $translateController->translateTitle($title, $context);
 
             if (!empty($translatedTitle)) {
                 // 将翻译后的标题放在前，原文标题放在后

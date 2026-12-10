@@ -16,6 +16,10 @@
                 <input type="radio" id="translate-service-libre" name="TranslateService" value="libre" <?php echo (FreshRSS_Context::$user_conf->TranslateService == 'libre' ? 'checked' : ''); ?>>
                 <span for="translate-service-libre">LibreTranslate</span>
             </div>
+            <div class="form-group">
+                <input type="radio" id="translate-service-gemini" name="TranslateService" value="gemini" <?php echo (FreshRSS_Context::$user_conf->TranslateService === 'gemini' ? 'checked' : ''); ?>>
+                <label for="translate-service-gemini">Gemini 3.1 Flash-Lite（使用服务端凭据）</label>
+            </div>
         </div>
     </div>
 
